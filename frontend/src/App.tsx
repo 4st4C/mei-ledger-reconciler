@@ -17,6 +17,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { getDemoMeiState, createDemoMeiRule, reconcileDemoMeiTx, contributeDemoMeiGoal, parseDemoStatement } from "./demoApi";
 
 interface Account {
   id: string;
@@ -117,6 +118,7 @@ export default function App() {
   const [previewData, setPreviewData] = useState<PreviewReport | null>(null);
   const [banner, setBanner] = useState<{ type: "success" | "warning" | "error"; text: string } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
 
   const loadAll = useCallback(async () => {
     const queryScope = scope === "ALL" ? "" : `?scope=${scope}`;
@@ -124,21 +126,33 @@ export default function App() {
     if (scope !== "ALL") txParams.set("scope", scope);
     if (statusFilter !== "ALL") txParams.set("status", statusFilter);
 
-    const [dashRes, txRes, accRes, catRes, ruleRes] = await Promise.all([
-      fetch(`/api/dashboard${queryScope}`),
-      fetch(`/api/transactions?${txParams.toString()}`),
-      fetch("/api/accounts"),
-      fetch("/api/categories"),
-      fetch("/api/rules"),
-    ]);
-
-    const [dashJson, txJson, accJson, catJson, ruleJson] = await Promise.all([
-      dashRes.json(),
-      txRes.json(),
-      accRes.json(),
-      catRes.json(),
-      ruleRes.json(),
-    ]);
+    let dashJson, txJson, accJson, catJson, ruleJson;
+    try {
+      const [dashRes, txRes, accRes, catRes, ruleRes] = await Promise.all([
+        fetch(`/api/dashboard${queryScope}`),
+        fetch(`/api/transactions?${txParams.toString()}`),
+        fetch("/api/accounts"),
+        fetch("/api/categories"),
+        fetch("/api/rules"),
+      ]);
+      if (!dashRes.ok) throw new Error("API offline");
+      [dashJson, txJson, accJson, catJson, ruleJson] = await Promise.all([
+        dashRes.json(),
+        txRes.json(),
+        accRes.json(),
+        catRes.json(),
+        ruleRes.json(),
+      ]);
+      setDemoMode(false);
+    } catch {
+      const demo = getDemoMeiState(scope, statusFilter);
+      dashJson = demo.dashboard;
+      txJson = demo.transactions;
+      accJson = demo.accounts;
+      catJson = demo.categories;
+      ruleJson = demo.rules;
+      setDemoMode(true);
+    }
 
     setDashboard(dashJson);
     setTransactions(txJson);
@@ -167,6 +181,12 @@ export default function App() {
     formData.append("file", file);
 
     try {
+      if (demoMode) {
+        const text = await file.text();
+        setPendingFile(file);
+        setPreviewData(parseDemoStatement(file.name, text, selectedAccountId, false));
+        return;
+      }
       const res = await fetch(`/api/import/${selectedAccountId}?preview=true`, {
         method: "POST",
         body: formData,
@@ -193,6 +213,16 @@ export default function App() {
     formData.append("file", pendingFile);
 
     try {
+      if (demoMode) {
+        const text = await pendingFile.text();
+        const data = parseDemoStatement(pendingFile.name, text, selectedAccountId, true);
+        setBanner({
+          type: "success",
+          text: `Importação concluída ("${data.filename}"): ${data.imported} lançamentos salvos e ${data.autoCategorized} categorizados automaticamente.`,
+        });
+        await loadAll();
+        return;
+      }
       const res = await fetch(`/api/import/${selectedAccountId}`, {
         method: "POST",
         body: formData,
@@ -224,16 +254,23 @@ export default function App() {
   async function handleCreateRule(e: React.FormEvent) {
     e.preventDefault();
     if (!newRulePattern.trim() || !newRuleCategoryId) return;
-    const res = await fetch("/api/rules", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        pattern: newRulePattern.trim().toUpperCase(),
-        categoryId: newRuleCategoryId,
-        priority: rules.length + 1,
-      }),
-    });
-    if (res.ok) {
+    let ok = false;
+    if (demoMode) {
+      createDemoMeiRule(newRulePattern.trim().toUpperCase(), newRuleCategoryId);
+      ok = true;
+    } else {
+      const res = await fetch("/api/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pattern: newRulePattern.trim().toUpperCase(),
+          categoryId: newRuleCategoryId,
+          priority: rules.length + 1,
+        }),
+      });
+      ok = res.ok;
+    }
+    if (ok) {
       setNewRulePattern("");
       setBanner({
         type: "success",
@@ -254,7 +291,7 @@ export default function App() {
   }
 
   async function handleContributeGoal(goalId: string, amount: number) {
-    await fetch(`/api/goals/${goalId}/contribute`, {
+    if (demoMode) { contributeDemoMeiGoal(goalId, amount); await loadAll(); return; } await fetch(`/api/goals/${goalId}/contribute`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ amount }),
