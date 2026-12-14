@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm install --prefix frontend --legacy-peer-deps",
-  "buildCommand": "npx --prefix frontend vite build",
-  "outputDirectory": "frontend/dist"
+  "framework": "vite",
+  "installCommand": "npm install --legacy-peer-deps",
+  "buildCommand": "npx vite build",
+  "outputDirectory": "dist"
 }
