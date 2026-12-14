@@ -98,9 +98,7 @@ export function contributeDemoMeiGoal(goalId: string, amount: number) {
 
 export function parseDemoStatement(filename: string, content: string, accountId: string, commit: boolean) {
   const acc = ACCOUNTS.find((a) => a.id === accountId) ?? ACCOUNTS[0];
-  const lines = content.split(/
-?
-/).map((l) => l.trim()).filter(Boolean);
+  const lines = content.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const items: any[] = [];
   let imported = 0;
   let autoCategorized = 0;
