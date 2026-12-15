@@ -1,4 +1,4 @@
-import { ParsedBankTx } from "./csvParser.js";
+import { classifyTxType, parseAmountToCents, ParsedBankTx } from "./csvParser.js";
 
 function parseOfxDate(raw: string): Date {
   const digits = raw.replace(/\D/g, "").slice(0, 8);
@@ -21,18 +21,25 @@ export function parseOfxStatement(content: string): ParsedBankTx[] {
 
     const dateMatch = chunk.match(/<DTPOSTED>([^<\r\n]+)/i);
     const amtMatch = chunk.match(/<TRNAMT>([^<\r\n]+)/i);
+    const fitidMatch = chunk.match(/<FITID>([^<\r\n]+)/i);
     const memoMatch = chunk.match(/<MEMO>([^<\r\n]+)/i) || chunk.match(/<NAME>([^<\r\n]+)/i);
 
     if (!amtMatch) continue;
 
-    const rawVal = Number(amtMatch[1].trim().replace(",", "."));
-    if (!rawVal || Number.isNaN(rawVal)) continue;
+    const signedCents = parseAmountToCents(amtMatch[1]);
+    if (signedCents === 0) continue;
+
+    const description = memoMatch ? memoMatch[1].trim() : "Transação OFX";
+    const absCents = Math.abs(signedCents);
+    const fitid = fitidMatch ? fitidMatch[1].trim() : undefined;
 
     transactions.push({
       date: dateMatch ? parseOfxDate(dateMatch[1].trim()) : new Date(),
-      description: memoMatch ? memoMatch[1].trim() : "Transação OFX",
-      amount: Math.abs(rawVal),
-      type: rawVal >= 0 ? "INCOME" : "EXPENSE",
+      description,
+      amountCents: absCents,
+      amount: Number((absCents / 100).toFixed(2)),
+      type: classifyTxType(signedCents, description),
+      ...(fitid ? { fitid } : {}),
     });
   }
 
